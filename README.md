@@ -102,24 +102,6 @@ Use a user token to enable the `search_messages` tool. This method uses browser 
 
 > **Warning:** This authentication method uses unofficial session credentials extracted from your browser. It may violate Slack's Terms of Service. Session tokens expire and require manual re-extraction. Use at your own risk and only with workspaces where you have appropriate authorization.
 
-#### Save an existing session in macOS Keychain
-
-If you already have the session token and cookie value, enter them at the hidden prompts:
-
-```bash
-pnpm auth login --legacy
-```
-
-Configure your MCP client to start using that saved session:
-
-```bash
-claude mcp add slack -- node /absolute/path/to/slack-mcp-server/build/auth.js start --legacy
-```
-
-The helper stores the legacy session separately from OAuth. Keychain-managed sessions are renewed by running `pnpm auth login --legacy` with a current token and cookie, then restarting the server.
-
-#### Environment configuration
-
 1. Open your Slack workspace in a browser
 2. Open Developer Tools (F12) → Application → Cookies
 3. Find and copy the `d` cookie value (starts with `xoxd-`)
