@@ -1,8 +1,10 @@
 import { z } from "zod";
+import type { AssistantSearchContextResponse } from "@slack/web-api";
 import { server } from "../server.js";
-import { getSlackClient, isSearchAvailable } from "../slack/client.js";
+import { getAuthType, getSlackClient, isSearchAvailable } from "../slack/client.js";
 import type { SearchResult, PagePaginationResult } from "../slack/types.js";
 import { mapSlackError, formatErrorForMcp, AUTH_ERRORS } from "../utils/errors.js";
+import { conversationTypes } from "./channels.js";
 
 interface SlackSearchMatch {
   ts?: string;
@@ -84,7 +86,7 @@ server.registerTool(
   "search_messages",
   {
     description:
-      "Search for messages across all accessible channels. Requires user token authentication.",
+      "Search messages with browser-session authentication. Use search_context with an OAuth user token.",
     inputSchema: searchMessagesInputSchema,
     outputSchema: searchMessagesOutputSchema,
   },
@@ -148,6 +150,64 @@ server.registerTool(
     } catch (error) {
       const mcpError = mapSlackError(error);
       return formatErrorForMcp(mcpError);
+    }
+  }
+);
+
+server.registerTool(
+  "search_context",
+  {
+    description: "Search Slack messages, files, channels, and users with a Slack OAuth user token",
+    annotations: { readOnlyHint: true },
+    inputSchema: {
+      query: z.string().min(1).describe("Slack search query or question"),
+      content_types: z.array(z.enum(["messages", "files", "channels", "users"]))
+        .min(1).optional().describe("Result types (default: messages)"),
+      channel_types: z.array(conversationTypes).min(1).optional()
+        .describe("Conversation types to search (default: public_channel)"),
+      cursor: z.string().optional().describe("Cursor from the previous page"),
+      limit: z.number().int().min(1).max(20).optional().describe("Results per page (default: 20)"),
+      sort: z.enum(["score", "timestamp"]).optional().describe("Sort order (default: score)"),
+      sort_dir: z.enum(["asc", "desc"]).optional().describe("Sort direction (default: desc)"),
+    },
+    outputSchema: {
+      results: z.record(z.string(), z.unknown()).describe("Slack search results grouped by type"),
+      nextCursor: z.string().nullable().describe("Cursor for the next page"),
+      pageLimitReached: z.boolean().describe("Slack's pagination limit was reached"),
+      warnings: z.array(z.string()).describe("Warnings returned by Slack"),
+    },
+  },
+  async ({ content_types, channel_types, ...search }) => {
+    try {
+      if (getAuthType() !== "oauth-user") {
+        return formatErrorForMcp({
+          code: "search_requires_oauth_user_token",
+          message: "Set SLACK_USER_TOKEN to a Slack OAuth user token.",
+          retryable: false,
+        });
+      }
+
+      // The WebClient sends form data. Slack documents these filters as comma-separated form values.
+      const response = await getSlackClient().apiCall("assistant.search.context", {
+        ...search,
+        content_types: content_types?.join(","),
+        channel_types: channel_types?.join(","),
+      }) as AssistantSearchContextResponse & { page_limit_reached?: boolean };
+      const warnings = response.response_metadata?.warnings ?? [];
+      const output = {
+        results: { ...response.results },
+        nextCursor: response.response_metadata?.next_cursor || null,
+        pageLimitReached: response.page_limit_reached === true
+          || warnings.includes("search_page_limit_reached"),
+        warnings,
+      };
+
+      return {
+        content: [{ type: "text" as const, text: JSON.stringify(output, null, 2) }],
+        structuredContent: output,
+      };
+    } catch (error) {
+      return formatErrorForMcp(mapSlackError(error));
     }
   }
 );

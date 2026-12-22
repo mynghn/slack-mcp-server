@@ -3,7 +3,7 @@
 /**
  * Authentication method type
  */
-export type AuthType = "bot" | "user";
+export type AuthType = "bot" | "user" | "oauth-user";
 
 /**
  * Bot token authentication configuration
@@ -28,7 +28,10 @@ export interface UserAuthConfig {
 /**
  * Union type for all authentication configurations
  */
-export type AuthConfig = BotAuthConfig | UserAuthConfig;
+export type AuthConfig = BotAuthConfig | UserAuthConfig | {
+  type: "oauth-user";
+  token: string;
+};
 
 // Core entity types - read-only projections of Slack API responses
 
