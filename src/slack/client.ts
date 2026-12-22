@@ -37,6 +37,7 @@ const DEFAULT_CHECK_INTERVAL_MS = 3600000;
  */
 export function resolveAuthConfig(): AuthConfig {
   if (cachedAuthConfig) {
+    if (cachedAuthConfig.type === "oauth-user") checkOAuthExpiry(cachedAuthConfig.expiresAt);
     return cachedAuthConfig;
   }
 
@@ -101,19 +102,20 @@ export function isSearchAvailable(): boolean {
 }
 
 export function getSlackClient(): WebClient {
-  return (slackClient ??= createSlackClient());
+  const config = resolveAuthConfig();
+  return (slackClient ??= createSlackClient(config));
 }
 
 export function getSlackWriteClient(): WebClient {
+  const config = resolveAuthConfig();
   // A failed response can arrive after Slack accepted the message.
-  return (slackWriteClient ??= createSlackClient({
+  return (slackWriteClient ??= createSlackClient(config, {
     retryConfig: { retries: 0 },
     rejectRateLimitedCalls: true,
   }));
 }
 
-function createSlackClient(options?: WebClientOptions): WebClient {
-  const config = resolveAuthConfig();
+function createSlackClient(config: AuthConfig, options?: WebClientOptions): WebClient {
   return new WebClient(config.token, {
     ...options,
     ...(config.type === "user" && { headers: { Cookie: `d=${config.cookie}` } }),
@@ -125,6 +127,18 @@ export function resetSlackClient(): void {
   slackWriteClient = null;
   cachedAuthConfig = null;
   cachedRefreshConfig = null;
+}
+
+export function setOAuthUserCredential(token: string, expiresAt?: number): void {
+  checkOAuthExpiry(expiresAt);
+  resetSlackClient();
+  cachedAuthConfig = { type: "oauth-user", token, expiresAt };
+}
+
+function checkOAuthExpiry(expiresAt?: number): void {
+  if (expiresAt !== undefined && expiresAt <= Date.now()) {
+    throw new Error("Slack authorization expired. Run slack-mcp login and restart the MCP server.");
+  }
 }
 
 /**

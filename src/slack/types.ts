@@ -31,6 +31,7 @@ export interface UserAuthConfig {
 export type AuthConfig = BotAuthConfig | UserAuthConfig | {
   type: "oauth-user";
   token: string;
+  expiresAt?: number;
 };
 
 // Core entity types - read-only projections of Slack API responses

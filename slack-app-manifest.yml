@@ -1,6 +1,9 @@
 display_information:
   name: Slack MCP Server
 oauth_config:
+  pkce_enabled: true
+  redirect_urls:
+    - http://localhost:43187/slack/oauth/callback
   scopes:
     user:
       - search:read.public

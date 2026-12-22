@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { server } from "../server.js";
-import { getAuthType, isRefreshAvailable } from "../slack/client.js";
+import { getAuthType, getRefreshConfig, isRefreshAvailable } from "../slack/client.js";
 import { getScheduler } from "../refresh/scheduler.js";
 
 // Output schema for the refresh_credentials tool using Zod
@@ -58,9 +58,9 @@ server.registerTool(
         success: false,
         error: {
           code: "REFRESH_NOT_AVAILABLE",
-          message:
-            "Credential refresh is not available. " +
-            "Ensure SLACK_WORKSPACE environment variable is set.",
+          message: getRefreshConfig().enabled
+            ? "Set SLACK_WORKSPACE to enable browser-session credential refresh."
+            : "Browser-session credential refresh is disabled for this server.",
           retryable: false,
         },
       };

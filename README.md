@@ -43,6 +43,28 @@ pnpm run build
 
 ### Option 1: OAuth User Token
 
+#### Browser sign-in on macOS
+
+1. In [Slack app settings](https://api.slack.com/apps), create an internal app from [`slack-app-manifest.yml`](slack-app-manifest.yml). The template includes the requested user scopes, PKCE, and the redirect URL `http://localhost:43187/slack/oauth/callback`.
+2. For an existing internal app, keep its current settings and add the manifest's user scopes and redirect URL under **OAuth & Permissions**. The helper requires [PKCE](https://docs.slack.dev/authentication/using-pkce/). Slack requires a support request to disable PKCE after you enable it, so use a separate app if you need to preserve the existing app's OAuth setup.
+3. Copy the **Client ID** from **Basic Information**, then authorize the app in your browser.
+
+```bash
+SLACK_CLIENT_ID=123456789.987654321 pnpm auth login
+```
+
+The helper stores one OAuth user authorization in macOS Keychain. Each successful login replaces that authorization. If Slack issues an expiring token, run login again when the grant expires and restart the MCP server.
+
+Configure your MCP client to launch the server with the saved authorization:
+
+```bash
+claude mcp add slack -- node /absolute/path/to/slack-mcp-server/build/auth.js start
+```
+
+`slack-mcp login` and `slack-mcp start` are also available when the built package is installed as a command. Managed startup uses the saved OAuth identity for this process, including when the launcher inherits a bot token.
+
+#### Environment configuration
+
 1. In [Slack app settings](https://api.slack.com/apps), create an internal app from [`slack-app-manifest.yml`](slack-app-manifest.yml), or add its user scopes to an existing app.
 2. Install or reinstall the app in your workspace and authorize it as the Slack user who will use the server. Obtain the `authed_user.access_token` through [Slack's OAuth flow](https://docs.slack.dev/authentication/installing-with-oauth/).
 3. Set `SLACK_USER_TOKEN` in the MCP server's environment. This configuration uses the OAuth token alone. If token rotation is enabled, supply the current access token and manage rotation through your OAuth integration.
@@ -79,6 +101,24 @@ export SLACK_BOT_TOKEN=xoxb-your-token-here
 Use a user token to enable the `search_messages` tool. This method uses browser session credentials.
 
 > **Warning:** This authentication method uses unofficial session credentials extracted from your browser. It may violate Slack's Terms of Service. Session tokens expire and require manual re-extraction. Use at your own risk and only with workspaces where you have appropriate authorization.
+
+#### Save an existing session in macOS Keychain
+
+If you already have the session token and cookie value, enter them at the hidden prompts:
+
+```bash
+pnpm auth login --legacy
+```
+
+Configure your MCP client to start using that saved session:
+
+```bash
+claude mcp add slack -- node /absolute/path/to/slack-mcp-server/build/auth.js start --legacy
+```
+
+The helper stores the legacy session separately from OAuth. Keychain-managed sessions are renewed by running `pnpm auth login --legacy` with a current token and cookie, then restarting the server.
+
+#### Environment configuration
 
 1. Open your Slack workspace in a browser
 2. Open Developer Tools (F12) → Application → Cookies

@@ -13,6 +13,7 @@ import {
   isRefreshAvailable,
   initializeFromStorage,
   getAuthType,
+  getRefreshConfig,
 } from "./slack/client.js";
 import { getScheduler } from "./refresh/scheduler.js";
 
@@ -24,6 +25,11 @@ async function initializeRefresh(): Promise<void> {
 
   if (authType !== "user") {
     console.error(`[Startup] Using ${authType} authentication`);
+    return;
+  }
+
+  if (!getRefreshConfig().enabled) {
+    console.error("[Startup] Using browser-session authentication with credential refresh disabled");
     return;
   }
 
