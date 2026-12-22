@@ -145,7 +145,7 @@ export class RefreshManager {
         isManualTrigger: false,
       };
 
-      console.log(
+      console.error(
         `[RefreshManager] Credential refresh successful (${isManual ? "manual" : "auto"}). ` +
           `Total refreshes: ${updatedCredentials.metadata.refreshCount}`
       );
@@ -335,7 +335,7 @@ export class RefreshManager {
         );
       }
 
-      console.log(
+      console.error(
         `[RefreshManager] Credentials validated for user: ${result.user_id}`
       );
     } catch (error) {
@@ -452,7 +452,7 @@ export class RefreshManager {
           isManualTrigger: false,
         };
 
-        console.log(
+        console.error(
           `[RefreshManager] Credential refresh successful (${isManual ? "manual" : "auto"}, ` +
             `attempt ${attempt}/${RETRY_CONFIG.maxAttempts}). ` +
             `Total refreshes: ${updatedCredentials.metadata.refreshCount}`
@@ -476,7 +476,7 @@ export class RefreshManager {
 
         // Calculate delay with exponential backoff and jitter
         const delay = this.calculateBackoffDelay(attempt);
-        console.log(
+        console.error(
           `[RefreshManager] Retrying in ${Math.round(delay / 1000)}s...`
         );
 

@@ -1,7 +1,7 @@
 {
   "name": "slack-mcp-server",
   "version": "1.0.0",
-  "description": "Read-only MCP server for Slack workspace data",
+  "description": "MCP server for searching Slack and sending messages",
   "type": "module",
   "main": "build/index.js",
   "scripts": {
@@ -22,14 +22,14 @@
   ],
   "license": "MIT",
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.25.1",
-    "@slack/web-api": "^7.13.0",
-    "zod": "^4.2.1"
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "@slack/web-api": "^8.10.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^25.0.3",
+    "@types/node": "^25.9.13",
     "typescript": "^5.9.3",
-    "vitest": "^3.2.4"
+    "vitest": "^3.2.7"
   },
   "packageManager": "pnpm@10.20.0"
 }

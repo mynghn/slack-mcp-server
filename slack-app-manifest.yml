@@ -1,0 +1,22 @@
+display_information:
+  name: Slack MCP Server
+oauth_config:
+  scopes:
+    user:
+      - search:read.public
+      - search:read.private
+      - search:read.im
+      - search:read.mpim
+      - search:read.files
+      - search:read.users
+      - channels:read
+      - groups:read
+      - im:read
+      - mpim:read
+      - channels:history
+      - groups:history
+      - im:history
+      - mpim:history
+      - users:read
+      - users:read.email
+      - chat:write

@@ -5,7 +5,11 @@ import type { Channel } from "../slack/types.js";
 import { mapSlackError, formatErrorForMcp } from "../utils/errors.js";
 import { buildCursorPaginationResult } from "../utils/pagination.js";
 
+export const conversationTypes = z.enum(["public_channel", "private_channel", "im", "mpim"]);
+
 const listChannelsInputSchema = {
+  types: z.array(conversationTypes).min(1).optional()
+    .describe("Conversation types to list (default: public_channel)"),
   limit: z
     .number()
     .min(1)
@@ -30,6 +34,7 @@ const channelSchema = z.object({
   memberCount: z.number().describe("Number of members in the channel"),
   isArchived: z.boolean().describe("Whether the channel is archived"),
   created: z.number().describe("Unix timestamp when channel was created"),
+  userId: z.string().optional().describe("Other participant's user ID for a direct message"),
 });
 
 const listChannelsOutputSchema = {
@@ -44,15 +49,15 @@ const listChannelsOutputSchema = {
 server.registerTool(
   "list_channels",
   {
-    description: "List all accessible public channels in the Slack workspace",
+    description: "List accessible channels or direct-message conversations in the Slack workspace",
     inputSchema: listChannelsInputSchema,
     outputSchema: listChannelsOutputSchema,
   },
-  async ({ limit, cursor, exclude_archived }) => {
+  async ({ types, limit, cursor, exclude_archived }) => {
     try {
       const client = getSlackClient();
       const response = await client.conversations.list({
-        types: "public_channel",
+        types: types?.join(",") ?? "public_channel",
         limit: limit ?? 100,
         cursor: cursor ?? undefined,
         exclude_archived: exclude_archived ?? true,
@@ -62,7 +67,7 @@ server.registerTool(
         throw new Error(response.error ?? "Unknown Slack API error");
       }
 
-      const channels: Channel[] = (response.channels ?? []).map((ch) => ({
+      const channels: (Channel & { userId?: string })[] = (response.channels ?? []).map((ch) => ({
         id: ch.id ?? "",
         name: ch.name ?? "",
         topic: ch.topic?.value ?? null,
@@ -70,6 +75,7 @@ server.registerTool(
         memberCount: ch.num_members ?? 0,
         isArchived: ch.is_archived ?? false,
         created: ch.created ?? 0,
+        ...(ch.is_im && ch.user && { userId: ch.user }),
       }));
 
       const result = buildCursorPaginationResult(

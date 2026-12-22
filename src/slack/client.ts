@@ -1,8 +1,9 @@
-import { WebClient } from "@slack/web-api";
+import { WebClient, type WebClientOptions } from "@slack/web-api";
 import type { AuthConfig, AuthType, RefreshSchedule } from "./types.js";
 import { AUTH_ERRORS } from "../utils/errors.js";
 
 let slackClient: WebClient | null = null;
+let slackWriteClient: WebClient | null = null;
 let cachedAuthConfig: AuthConfig | null = null;
 let cachedRefreshConfig: RefreshConfig | null = null;
 
@@ -31,7 +32,7 @@ const DEFAULT_CHECK_INTERVAL_MS = 3600000;
  *
  * Priority:
  * 1. SLACK_BOT_TOKEN (if set, use bot auth for backward compatibility)
- * 2. SLACK_USER_TOKEN + SLACK_COOKIE_D (if both set, use user auth)
+ * 2. SLACK_USER_TOKEN (OAuth user token, or a session token with SLACK_COOKIE_D)
  * 3. Error if neither is configured
  */
 export function resolveAuthConfig(): AuthConfig {
@@ -54,11 +55,15 @@ export function resolveAuthConfig(): AuthConfig {
 
   // User token authentication
   if (userToken) {
-    // Validate xoxc- prefix
+    if (userToken.startsWith("xoxp-") || userToken.startsWith("xoxe.xoxp-")) {
+      cachedAuthConfig = { type: "oauth-user", token: userToken };
+      return cachedAuthConfig;
+    }
+
     if (!userToken.startsWith("xoxc-")) {
       throw new Error(
-        "User token must start with 'xoxc-'. " +
-          "Please provide a valid Slack user session token."
+        "SLACK_USER_TOKEN must be an OAuth user token (xoxp- or xoxe.xoxp-) " +
+          "or a browser session token (xoxc-)."
       );
     }
 
@@ -89,33 +94,35 @@ export function getAuthType(): AuthType {
 
 /**
  * Checks if search functionality is available.
- * Search requires user token authentication.
+ * The legacy search tool uses browser-session authentication.
  */
 export function isSearchAvailable(): boolean {
   return getAuthType() === "user";
 }
 
 export function getSlackClient(): WebClient {
-  if (!slackClient) {
-    const config = resolveAuthConfig();
+  return (slackClient ??= createSlackClient());
+}
 
-    if (config.type === "user") {
-      // User token auth: include Cookie header
-      slackClient = new WebClient(config.token, {
-        headers: {
-          Cookie: `d=${config.cookie}`,
-        },
-      });
-    } else {
-      // Bot token auth (to be implemented in US3)
-      slackClient = new WebClient(config.token);
-    }
-  }
-  return slackClient;
+export function getSlackWriteClient(): WebClient {
+  // A failed response can arrive after Slack accepted the message.
+  return (slackWriteClient ??= createSlackClient({
+    retryConfig: { retries: 0 },
+    rejectRateLimitedCalls: true,
+  }));
+}
+
+function createSlackClient(options?: WebClientOptions): WebClient {
+  const config = resolveAuthConfig();
+  return new WebClient(config.token, {
+    ...options,
+    ...(config.type === "user" && { headers: { Cookie: `d=${config.cookie}` } }),
+  });
 }
 
 export function resetSlackClient(): void {
   slackClient = null;
+  slackWriteClient = null;
   cachedAuthConfig = null;
   cachedRefreshConfig = null;
 }
@@ -187,8 +194,8 @@ export function createRefreshSchedule(): RefreshSchedule {
  * Called after a successful credential refresh
  */
 export function updateClientCredentials(token: string, cookie: string): void {
-  // Reset the client to force re-creation with new credentials
   slackClient = null;
+  slackWriteClient = null;
 
   // Update the cached auth config
   cachedAuthConfig = {
@@ -196,13 +203,6 @@ export function updateClientCredentials(token: string, cookie: string): void {
     token,
     cookie,
   };
-
-  // Create new client with updated credentials
-  slackClient = new WebClient(token, {
-    headers: {
-      Cookie: `d=${cookie}`,
-    },
-  });
 }
 
 /**
@@ -213,7 +213,7 @@ export function updateClientCredentials(token: string, cookie: string): void {
 export async function initializeFromStorage(): Promise<boolean> {
   const authType = getAuthType();
   if (authType !== "user") {
-    // Bot token auth doesn't use persisted credentials
+    // Persisted credentials are for browser sessions.
     return false;
   }
 
@@ -243,7 +243,7 @@ export async function initializeFromStorage(): Promise<boolean> {
           config.workspace
         );
         saveCredentials(initialCredentials);
-        console.log("[Client] Initial credentials saved to storage");
+        console.error("[Client] Initial credentials saved to storage");
       }
       return false;
     }
@@ -257,7 +257,7 @@ export async function initializeFromStorage(): Promise<boolean> {
       stored.credentials.cookie
     );
 
-    console.log(
+    console.error(
       `[Client] Loaded credentials from storage. Last refreshed: ${stored.metadata.lastRefreshed}`
     );
     return true;

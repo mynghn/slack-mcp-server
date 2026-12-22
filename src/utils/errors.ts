@@ -1,3 +1,4 @@
+import { ErrorCode } from "@slack/web-api";
 import type { SlackMcpError, RefreshErrorCode } from "../slack/types.js";
 
 /**
@@ -59,16 +60,16 @@ export function isRetryableRefreshError(code: RefreshErrorCode): boolean {
 export const AUTH_ERRORS = {
   NO_AUTH_CONFIGURED:
     "No authentication configured. " +
-    "Set SLACK_BOT_TOKEN for bot authentication, or both " +
-    "SLACK_USER_TOKEN and SLACK_COOKIE_D for user token authentication.",
+    "Set SLACK_BOT_TOKEN for bot authentication or SLACK_USER_TOKEN for user authentication. " +
+    "Browser session tokens also require SLACK_COOKIE_D.",
 
   MISSING_COOKIE:
     "SLACK_COOKIE_D is required when using SLACK_USER_TOKEN. " +
     "User token authentication requires both the token and the session cookie.",
 
   SEARCH_REQUIRES_USER_TOKEN:
-    "Search requires user token authentication. " +
-    "Configure SLACK_USER_TOKEN and SLACK_COOKIE_D to enable search functionality.",
+    "Legacy search requires browser-session authentication. " +
+    "Use search_context with an OAuth user token.",
 } as const;
 
 /**
@@ -87,7 +88,7 @@ const ERROR_MESSAGES: Record<string, string> = {
   missing_scope: "Token lacks required scope",
   channel_not_found: "Channel not found or not accessible",
   user_not_found: "User not found",
-  not_in_channel: "Bot is not a member of this channel",
+  not_in_channel: "Authenticated account is not a member of this channel",
   thread_not_found: "Thread not found",
 };
 
@@ -106,11 +107,17 @@ export function mapSlackError(
   if (error instanceof Error && "code" in error) {
     const slackError = error as Error & {
       code: string;
-      data?: { error?: string; retry_after?: number };
+      data?: { error?: string; needed?: string; retry_after?: number };
+      retryAfter?: number;
     };
 
-    const errorCode = slackError.data?.error ?? slackError.code;
+    const errorCode = slackError.code === ErrorCode.RateLimitedError
+      ? "rate_limited"
+      : slackError.data?.error ?? slackError.code;
     let message = ERROR_MESSAGES[errorCode] ?? `Slack API error: ${errorCode}`;
+    if (errorCode === "missing_scope" && slackError.data?.needed) {
+      message += `: ${slackError.data.needed}`;
+    }
 
     // Add context to "not found" errors
     if (context) {
@@ -121,12 +128,12 @@ export function mapSlackError(
       } else if (errorCode === "thread_not_found" && context.threadTs) {
         message = `Thread ${context.threadTs} not found`;
       } else if (errorCode === "not_in_channel" && context.channelId) {
-        message = `Bot is not a member of channel ${context.channelId}`;
+        message = `Authenticated account is not a member of channel ${context.channelId}`;
       }
     }
 
     const retryable = RETRYABLE_ERRORS.has(errorCode);
-    const retryAfter = slackError.data?.retry_after;
+    const retryAfter = slackError.retryAfter ?? slackError.data?.retry_after;
 
     return {
       code: errorCode,

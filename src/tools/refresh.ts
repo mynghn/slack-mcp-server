@@ -26,21 +26,18 @@ server.registerTool(
     description:
       "Manually trigger a refresh of Slack user credentials (token and cookie). " +
       "Returns the refresh result including success status and any error details. " +
-      "Only available when using user token authentication.",
+      "Only available with browser-session authentication.",
     inputSchema: {},
     outputSchema,
   },
   async () => {
-    // Check if using bot token authentication
     const authType = getAuthType();
-    if (authType === "bot") {
+    if (authType !== "user") {
       const output: RefreshOutput = {
         success: false,
         error: {
           code: "REFRESH_NOT_AVAILABLE",
-          message:
-            "Credential refresh is only available for user token authentication. " +
-            "Bot tokens do not expire.",
+          message: "This tool refreshes browser-session credentials only.",
           retryable: false,
         },
       };
