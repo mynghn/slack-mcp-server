@@ -1,34 +1,35 @@
 # Slack MCP Server
 
-A read-only [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server for accessing Slack workspace data. This server enables AI assistants like Claude to read channels, messages, threads, and user information from your Slack workspace.
+A [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) server for searching Slack, reading conversations and user profiles, and sending or scheduling messages.
 
 ## Features
 
 | Tool | Description | Auth Required |
 |------|-------------|---------------|
-| `list_channels` | List all accessible public channels with pagination | Bot or User |
+| `list_channels` | List accessible public or private channels, DMs, and group DMs | Bot or User |
 | `get_channel_history` | Retrieve message history from a specific channel | Bot or User |
 | `get_thread_replies` | Get all replies in a message thread (including parent) | Bot or User |
 | `list_users` | List all workspace users with pagination | Bot or User |
 | `get_user_profile` | Get detailed profile information for a specific user | Bot or User |
-| `search_messages` | Search messages across all channels | User only |
-| `refresh_credentials` | Manually trigger credential refresh | User only |
-
-All read tools support cursor-based pagination. The `refresh_credentials` tool enables automatic credential management for user token authentication.
+| `search_context` | Search messages, channels, files, and users | OAuth user |
+| `search_messages` | Search messages through Slack's legacy API | Browser session |
+| `send_message` | Post a message or thread reply | Token with `chat:write` |
+| `schedule_message` | Schedule a message or thread reply | Token with `chat:write` |
+| `refresh_credentials` | Manually trigger credential refresh | Browser session |
 
 ## Installation
 
 ### Prerequisites
 
 - Node.js 20+
-- pnpm (or npm/yarn)
+- pnpm
 - A Slack workspace with appropriate access
 
 ### Setup
 
 ```bash
 # Clone the repository
-git clone https://github.com/your-username/slack-mcp-server.git
+git clone https://github.com/mynghn/slack-mcp-server.git
 cd slack-mcp-server
 
 # Install dependencies
@@ -40,11 +41,24 @@ pnpm run build
 
 ## Authentication
 
-The server supports two authentication methods:
+### Option 1: OAuth User Token
 
-### Option 1: Bot Token (Recommended)
+1. In [Slack app settings](https://api.slack.com/apps), create an internal app from [`slack-app-manifest.yml`](slack-app-manifest.yml), or add its user scopes to an existing app.
+2. Install or reinstall the app in your workspace and authorize it as the Slack user who will use the server. Obtain the `authed_user.access_token` through [Slack's OAuth flow](https://docs.slack.dev/authentication/installing-with-oauth/).
+3. Set `SLACK_USER_TOKEN` in the MCP server's environment. This configuration uses the OAuth token alone. If token rotation is enabled, supply the current access token and manage rotation through your OAuth integration.
 
-Use a standard Slack Bot User OAuth token for most use cases.
+```bash
+export SLACK_USER_TOKEN=xoxp-your-user-access-token
+pnpm start
+```
+
+Slack's [Real-time Search API](https://docs.slack.dev/apis/web-api/real-time-search-api/) is available to internal and Marketplace apps. Private-channel, DM, and group-DM search require the user's consent in Slack in addition to the app scopes. File search returns matching file metadata.
+
+Slack determines what each tool can access from the selected token. If `SLACK_BOT_TOKEN` is also set, the server selects the bot token.
+
+### Option 2: Bot Token
+
+Use a standard Slack Bot User OAuth token for bot operations.
 
 1. Create a Slack App at [api.slack.com/apps](https://api.slack.com/apps)
 2. Add the following Bot Token Scopes under **OAuth & Permissions**:
@@ -52,6 +66,7 @@ Use a standard Slack Bot User OAuth token for most use cases.
    - `channels:history` - Read channel messages
    - `users:read` - List workspace users
    - `users.profile:read` - Read user profiles
+   - `chat:write` - Send or schedule messages
 3. Install the app to your workspace
 4. Copy the **Bot User OAuth Token** (starts with `xoxb-`)
 
@@ -59,7 +74,7 @@ Use a standard Slack Bot User OAuth token for most use cases.
 export SLACK_BOT_TOKEN=xoxb-your-token-here
 ```
 
-### Option 2: User Token (Unofficial - Required for Search)
+### Option 3: Browser Session (Legacy)
 
 Use a user token to enable the `search_messages` tool. This method uses browser session credentials.
 
@@ -75,11 +90,9 @@ export SLACK_USER_TOKEN=xoxc-your-token-here
 export SLACK_COOKIE_D=xoxd-your-cookie-here
 ```
 
-> **Note:** If both bot token and user token are configured, the bot token takes precedence.
+### Browser Session Auto-Refresh
 
-### Token Auto-Refresh (User Token Only)
-
-User tokens expire periodically. The server can automatically refresh credentials to maintain uninterrupted access.
+Browser session tokens expire periodically. The server can automatically refresh these credentials.
 
 **Required for auto-refresh:**
 
@@ -119,7 +132,10 @@ export SLACK_REFRESH_ENABLED=true
 # With bot token
 SLACK_BOT_TOKEN=xoxb-... pnpm start
 
-# With user token (enables search)
+# With OAuth user token
+SLACK_USER_TOKEN=xoxp-... pnpm start
+
+# With browser session
 SLACK_USER_TOKEN=xoxc-... SLACK_COOKIE_D=xoxd-... pnpm start
 ```
 
@@ -129,13 +145,12 @@ Add this MCP server to Claude Code:
 
 ```bash
 # With bot token
-claude mcp add slack -- node /absolute/path/to/slack-mcp-server/build/index.js \
-  -e SLACK_BOT_TOKEN=xoxb-your-token-here
+claude mcp add slack -e SLACK_BOT_TOKEN=xoxb-your-token-here -- \
+  node /absolute/path/to/slack-mcp-server/build/index.js
 
-# With user token (enables search)
-claude mcp add slack -- node /absolute/path/to/slack-mcp-server/build/index.js \
-  -e SLACK_USER_TOKEN=xoxc-your-token-here \
-  -e SLACK_COOKIE_D=xoxd-your-cookie-here
+# With OAuth user token
+claude mcp add slack -e SLACK_USER_TOKEN=xoxp-your-user-access-token -- \
+  node /absolute/path/to/slack-mcp-server/build/index.js
 ```
 
 To verify the server is configured:
@@ -148,9 +163,10 @@ claude mcp list
 
 ### list_channels
 
-List all accessible public channels in the workspace.
+List accessible conversations in the workspace. Each DM includes the other participant's user ID when Slack provides it.
 
 **Parameters:**
+- `types` (optional): Any of `public_channel`, `private_channel`, `im`, and `mpim` (default: public channels)
 - `limit` (optional): Maximum channels to return (1-1000, default: 100)
 - `cursor` (optional): Pagination cursor from previous response
 - `exclude_archived` (optional): Exclude archived channels (default: true)
@@ -191,9 +207,19 @@ Get detailed profile information for a specific user.
 **Parameters:**
 - `user_id` (required): User ID (e.g., U1234567890)
 
+### search_context
+
+Search messages, files, channels, or users with an OAuth user token.
+
+- `query` (required) is a Slack query or a natural-language question.
+- `content_types` (optional) selects from `messages`, `files`, `channels`, and `users`. The default is messages.
+- `channel_types` (optional) selects from `public_channel`, `private_channel`, `im`, and `mpim`. The default is public channels.
+- `sort` and `sort_dir` (optional) select score or timestamp and ascending or descending order.
+- `limit` (optional) ranges from 1 to 20. Pass the returned `nextCursor` as `cursor` to fetch the next page.
+
 ### search_messages
 
-Search for messages across all accessible channels. **Requires user token authentication.**
+Search for messages across all accessible channels using a browser session.
 
 **Parameters:**
 
@@ -203,9 +229,16 @@ Search for messages across all accessible channels. **Requires user token authen
 - `count` (optional): Results per page (1-100, default: 20)
 - `page` (optional): Page number (default: 1)
 
+### send_message and schedule_message
+
+Both tools require `chat:write`. Supply `channel_id` and `text`. To reply in a thread, also supply the parent message's `thread_ts`.
+
+- `send_message` returns the channel ID and the posted message's timestamp.
+- `schedule_message` also requires `post_at`, the future send time in Unix seconds. It returns the channel ID, scheduled message ID, and send time.
+
 ### refresh_credentials
 
-Manually trigger a refresh of Slack user credentials. **Requires user token authentication with `SLACK_WORKSPACE` configured.**
+Manually refresh a browser session with `SLACK_WORKSPACE` configured.
 
 **Parameters:** None
 
@@ -216,7 +249,7 @@ Manually trigger a refresh of Slack user credentials. **Requires user token auth
 
 **Error codes:**
 
-- `REFRESH_NOT_AVAILABLE` - Bot token auth or workspace not configured
+- `REFRESH_NOT_AVAILABLE` - Browser-session refresh is unavailable
 - `REFRESH_IN_PROGRESS` - Another refresh is already running
 - `SESSION_REVOKED` - Credentials invalidated, manual re-auth required
 - `NETWORK_ERROR` - Connectivity issue (retryable)
@@ -225,4 +258,4 @@ Manually trigger a refresh of Slack user credentials. **Requires user token auth
 
 This project is not affiliated with Slack Technologies, LLC.
 
-User token authentication is unofficial and may not comply with Slack's Terms of Service. Bot token authentication is the recommended approach.
+Browser-session authentication is unofficial and may not comply with Slack's Terms of Service.

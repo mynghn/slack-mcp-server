@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { server } from "../server.js";
-import { getSlackClient } from "../slack/client.js";
+import { getSlackClient, getSlackWriteClient } from "../slack/client.js";
 import type { Message, Reaction } from "../slack/types.js";
 import { mapSlackError, formatErrorForMcp } from "../utils/errors.js";
 import { buildCursorPaginationResult } from "../utils/pagination.js";
@@ -197,6 +197,93 @@ server.registerTool(
         threadTs: thread_ts,
       });
       return formatErrorForMcp(mcpError);
+    }
+  }
+);
+
+const writeMessageInputSchema = {
+  channel_id: z.string().trim().min(1).describe("Slack channel or DM conversation ID"),
+  text: z.string().min(1).max(40000).describe("Message text in Slack mrkdwn"),
+  thread_ts: z.string().regex(/^\d+\.\d+$/).optional()
+    .describe("Parent message timestamp for a thread reply"),
+};
+
+const writeAnnotations = {
+  readOnlyHint: false,
+  destructiveHint: false,
+  idempotentHint: false,
+  openWorldHint: true,
+};
+
+server.registerTool(
+  "send_message",
+  {
+    description: "Send a Slack message or thread reply. Requires chat:write.",
+    annotations: writeAnnotations,
+    inputSchema: writeMessageInputSchema,
+    outputSchema: {
+      channelId: z.string(),
+      ts: z.string().describe("Timestamp of the posted message"),
+    },
+  },
+  async ({ channel_id, text, thread_ts }) => {
+    try {
+      const response = await getSlackWriteClient().chat.postMessage({
+        channel: channel_id,
+        text,
+        thread_ts,
+      });
+      if (!response.channel || !response.ts) {
+        throw new Error("Slack did not return the channel and timestamp for the posted message");
+      }
+      const output = { channelId: response.channel, ts: response.ts };
+      return {
+        content: [{ type: "text" as const, text: JSON.stringify(output, null, 2) }],
+        structuredContent: output,
+      };
+    } catch (error) {
+      return formatErrorForMcp(mapSlackError(error, { channelId: channel_id, threadTs: thread_ts }));
+    }
+  }
+);
+
+server.registerTool(
+  "schedule_message",
+  {
+    description: "Schedule a Slack message or thread reply. Requires chat:write.",
+    annotations: writeAnnotations,
+    inputSchema: {
+      ...writeMessageInputSchema,
+      post_at: z.number().int().positive().describe("Future send time in Unix seconds"),
+    },
+    outputSchema: {
+      channelId: z.string(),
+      scheduledMessageId: z.string().describe("Slack ID of the scheduled message"),
+      postAt: z.number().describe("Scheduled send time in Unix seconds"),
+    },
+  },
+  async ({ channel_id, text, thread_ts, post_at }) => {
+    try {
+      const response = await getSlackWriteClient().chat.scheduleMessage({
+        channel: channel_id,
+        text,
+        thread_ts,
+        post_at,
+      });
+      if (!response.channel || !response.scheduled_message_id || response.post_at === undefined) {
+        throw new Error("Slack did not return the details for the scheduled message");
+      }
+      const output = {
+        channelId: response.channel,
+        scheduledMessageId: response.scheduled_message_id,
+        postAt: response.post_at,
+      };
+      return {
+        content: [{ type: "text" as const, text: JSON.stringify(output, null, 2) }],
+        structuredContent: output,
+      };
+    } catch (error) {
+      return formatErrorForMcp(mapSlackError(error, { channelId: channel_id, threadTs: thread_ts }));
     }
   }
 );

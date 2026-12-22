@@ -23,7 +23,7 @@ async function initializeRefresh(): Promise<void> {
   const authType = getAuthType();
 
   if (authType !== "user") {
-    console.error("[Startup] Using bot token authentication (refresh not needed)");
+    console.error(`[Startup] Using ${authType} authentication`);
     return;
   }
 

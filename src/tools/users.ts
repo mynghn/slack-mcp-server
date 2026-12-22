@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { server } from "../server.js";
-import { getSlackClient } from "../slack/client.js";
+import { getAuthType, getSlackClient } from "../slack/client.js";
 import type { User, UserProfile } from "../slack/types.js";
 import { mapSlackError, formatErrorForMcp } from "../utils/errors.js";
 import { buildCursorPaginationResult } from "../utils/pagination.js";
@@ -140,15 +140,9 @@ server.registerTool(
   async ({ user_id }) => {
     try {
       const client = getSlackClient();
-      const response = await client.users.profile.get({
-        user: user_id,
-      });
-
-      if (!response.ok) {
-        throw new Error(response.error ?? "Unknown Slack API error");
-      }
-
-      const profile = response.profile;
+      const profile = getAuthType() === "oauth-user"
+        ? (await client.users.info({ user: user_id })).user?.profile
+        : (await client.users.profile.get({ user: user_id })).profile;
       const userProfile: UserProfile = {
         displayName: profile?.display_name ?? "",
         realName: profile?.real_name ?? "",
